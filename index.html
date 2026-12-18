@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>МОА · проба звонка</title>
+<style>
+  :root { color-scheme: dark; --ink: #121211; --card: #1D1D1B; --line: #3A3A37; --text: #F1F1EA; --muted: #AAAAA2;
+          --blue: #4D7DFF; --red: #E5432A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--ink); color: var(--text);
+               font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 12px;
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--blue); color: #fff; }
+  button.danger { background: var(--red); color: #fff; }
+  button.off { background: #3A3A37; color: var(--muted); text-decoration: line-through; }
+  [hidden] { display: none !important; }
+
+  #start { max-width: 520px; margin: 0 auto; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
+  #start h1 { font-size: 1.5rem; margin: 8px 0 12px; }
+  .muted { color: var(--muted); }
+  label { display: block; margin: 18px 0 6px; color: var(--muted); }
+  #room { width: 100%; font-size: 2rem; letter-spacing: .3em; text-align: center; padding: 10px;
+          border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }
+  #room::placeholder { letter-spacing: normal; font-size: 1.2rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .row button { flex: 1 1 140px; }
+  #startMsg { color: #FF8A75; min-height: 1.4em; }
+
+  #call { position: fixed; inset: 0; background: #000; overflow: hidden; }
+  #remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #local { position: absolute; z-index: 2; right: 12px; top: calc(12px + env(safe-area-inset-top));
+           width: 28vw; max-width: 180px; aspect-ratio: 3 / 4; object-fit: cover; background: #222;
+           border: 2px solid rgba(255, 255, 255, .4); border-radius: 12px; }
+  #local.mirror { transform: scaleX(-1); }
+  #top { position: absolute; z-index: 2; left: 12px; top: calc(12px + env(safe-area-inset-top));
+         right: calc(min(28vw, 180px) + 24px); }
+  #status { background: rgba(0, 0, 0, .65); padding: 8px 10px; border-radius: 10px; }
+  #status.warn { background: rgba(200, 50, 30, .9); }
+  #roomLine { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+              background: rgba(0, 0, 0, .5); padding: 6px 8px; border-radius: 10px; }
+  #roomLine b { font-size: 1.3rem; letter-spacing: .15em; }
+  #roomLine button { min-height: 40px; padding: 6px 10px; }
+  #stats { margin-top: 6px; font-size: .85rem; background: rgba(0, 0, 0, .55); padding: 4px 8px; border-radius: 8px; }
+  #stats:empty { display: none; }
+  #sound { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  #controls { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px;
+              justify-content: center; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+              background: linear-gradient(transparent, rgba(0, 0, 0, .75)); }
+  #controls button { flex: 1 1 auto; min-width: 92px; }
+  #reportForm { position: absolute; z-index: 4; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top));
+                bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; overflow: auto;
+                padding: 14px; background: var(--card); border-radius: 16px; }
+  #reportForm h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  #reportForm label { margin: 10px 0 4px; }
+  #reportForm select, #reportForm textarea { width: 100%; font: inherit; padding: 8px; color: var(--text);
+                                             background: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+  #reportMsg { min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main id="start">
+  <h1>МОА · проба звонка</h1>
+  <p>Два устройства с одинаковым кодом комнаты видят и слышат друг друга. Видео идёт напрямую между устройствами,
+     сервер только помогает им найти друг друга.</p>
+  <label for="room">Код комнаты</label>
+  <input id="room" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="6 цифр">
+  <div class="row">
+    <button id="create" type="button">Новая комната</button>
+    <button id="join" type="button" class="primary">Войти</button>
+  </div>
+  <p id="startMsg" role="status"></p>
+  <p class="muted">Браузер спросит камеру и микрофон — разрешите. На iPhone открывайте ссылку в Safari.
+     Это проба для школы Haneul: записи нет, сервер видео не видит.</p>
+</main>
+
+<section id="call" hidden>
+  <video id="remote" autoplay playsinline></video>
+  <video id="local" autoplay playsinline muted></video>
+  <div id="top">
+    <div id="status" role="status">…</div>
+    <div id="roomLine">Комната <b id="roomCode"></b><button id="share" type="button">Поделиться</button></div>
+    <div id="stats"></div>
+  </div>
+  <button id="sound" type="button" class="primary" hidden>Включить звук</button>
+  <nav id="controls">
+    <button id="mic" type="button" aria-pressed="false">Микрофон</button>
+    <button id="cam" type="button" aria-pressed="false">Камера</button>
+    <button id="flip" type="button">Повернуть</button>
+    <button id="report" type="button">Итог</button>
+    <button id="hangup" type="button" class="danger">Завершить</button>
+  </nav>
+  <form id="reportForm" hidden>
+    <h2>Итог пробы</h2>
+    <p class="muted">Связь и задержка запишутся сами. Добавьте, что заметили вы.</p>
+    <label for="fSound">Звук</label>
+    <select id="fSound" name="sound">
+      <option value="good">хорошо</option><option value="noise">с помехами или эхом</option>
+      <option value="none">не слышно</option><option value="na">не проверял</option>
+    </select>
+    <label for="fVideo">Видео</label>
+    <select id="fVideo" name="video">
+      <option value="good">хорошо</option><option value="choppy">дёргается или зависает</option>
+      <option value="none">нет видео</option>
+    </select>
+    <label for="fNet">Интернет этого устройства</label>
+    <select id="fNet" name="net">
+      <option value="wifi">Wi‑Fi</option><option value="mobile">мобильный интернет</option><option value="other">другой</option>
+    </select>
+    <label for="fCountry">Где вы</label>
+    <select id="fCountry" name="country">
+      <option value="KR">Южная Корея</option><option value="RU">Россия</option><option value="other">другая страна</option>
+    </select>
+    <label for="fNote">Заметка</label>
+    <textarea id="fNote" name="note" rows="2" maxlength="500" placeholder="например: голос отставал на секунду"></textarea>
+    <p id="reportMsg" role="status"></p>
+    <div class="row">
+      <button id="reportCancel" type="button">Закрыть</button>
+      <button type="submit" class="primary">Отправить итог</button>
+    </div>
+  </form>
+</section>
+
+<script>
+'use strict';
+// МОА · проба видеозвонка (план МОА 2.0). Только сигналы идут через тестовый сервер moa-test;
+// видео и звук — напрямую между устройствами (WebRTC, без ретранслятора: так видно, где он нужен).
+const PAGE_VERSION = 'spike-1';
+const API_URL = 'https://jdzuwdsnsnyzbwfegyyk.supabase.co';
+const API_KEY = 'sb_publishable_MSXD9vn8UUesb42bM6Tenw_KsK0Okqm';   // публичный ключ тестового проекта
+const params = new URLSearchParams(location.search);
+const LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const API = (LOCAL && params.get('api')) || API_URL;                // подмена — только для проверки на своём компьютере
+const ICE_SERVERS = LOCAL && params.has('nostun') ? [] :
+  [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+const VIDEO = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 24 } };
+
+const $ = (id) => document.getElementById(id);
+const S = {
+  room: '', me: hexId(), remote: null, pc: null, stream: null, facing: 'user', after: 0,
+  offerId: null, answeredOffer: null, pendingIce: [], iceOut: [], iceTimer: null,
+  t0: 0, tConnected: 0, msToConnect: null, connected: false, failed: false, ended: false,
+  rtts: [], prev: null, stats: {}, signals: 0, serverErrors: 0, waitingSince: 0,
+  helloTimer: null, pollTimer: null, offerTimer: null, failTimer: null, statsTimer: null, wake: null,
+};
+window.__moa = S;   // для автоматической проверки
+
+function hexId() {
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+function setStatus(text, warn) {
+  $('status').textContent = text;
+  $('status').classList.toggle('warn', !!warn);
+}
+
+// ---------- сервер сигналов ----------
+async function rpc(name, args, keepalive) {
+  const res = await fetch(API + '/rest/v1/rpc/' + name, {
+    method: 'POST', keepalive: !!keepalive,
+    headers: { apikey: API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
+  if (!res.ok) {
+    const err = new Error((body && body.message) || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+function send(kind, payload) {
+  S.signals++;
+  return rpc('spike_signal_send', { p_room: S.room, p_peer: S.me, p_kind: kind, p_payload: payload || {} });
+}
+
+function poll() {
+  return rpc('spike_signal_poll', { p_room: S.room, p_peer: S.me, p_after: S.after });
+}
+
+function serverTrouble(e) {
+  S.serverErrors++;
+  console.warn('сервер сигналов', e);
+  if (S.connected || S.ended) return;
+  setStatus(e instanceof TypeError
+    ? 'Нет связи с сервером пробы. Проверьте интернет. Если вы в России, сервер там может быть недоступен — сообщите об этом.'
+    : 'Сервер пробы ответил ошибкой: ' + e.message, true);
+}
+
+async function pollLoop() {
+  if (S.ended) return;
+  try {
+    const msgs = await poll();
+    if (S.serverErrors && !S.remote) waitingStatus();
+    S.serverErrors = 0;
+    for (const m of msgs) {
+      S.after = Math.max(S.after, m.id);
+      try { await onSignal(m); } catch (e) { console.warn('сигнал', m.kind, e); }
+    }
+  } catch (e) {
+    serverTrouble(e);
+  }
+  S.pollTimer = setTimeout(pollLoop, S.connected ? 2500 : 700);
+}
+
+// ---------- вход в комнату ----------
+async function join(room) {
+  S.room = room;
+  history.replaceState(null, '', '#' + room);
+  $('start').hidden = true;
+  $('call').hidden = false;
+  $('roomCode').textContent = room;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus(window.isSecureContext ? 'Этот браузер не умеет видеозвонки. Откройте ссылку в Chrome или Safari.'
+                                     : 'Страницу нужно открыть по https.', true);
+    return;
+  }
+  setStatus('Включаем камеру и микрофон…');
+  try {
+    S.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: Object.assign({ facingMode: S.facing }, VIDEO),
+    });
+  } catch (e) {
+    mediaError(e);
+    return;
+  }
+  $('local').srcObject = S.stream;
+  $('local').classList.add('mirror');
+  keepScreenOn();
+  waitingStatus();
+  S.waitingSince = Date.now();
+  try {
+    await send('hello');
+    // старые сигналы этой комнаты (прошлые попытки) пропускаем: собеседник повторяет hello каждые 3 с
+    for (let i = 0; i < 10; i++) {
+      const old = await poll();
+      if (!old.length) break;
+      S.after = old[old.length - 1].id;
+      if (old.length < 100) break;
+    }
+  } catch (e) {
+    serverTrouble(e);
+  }
+  S.helloTimer = setInterval(helloTick, 3000);
+  pollLoop();
+}
+
+function waitingStatus() {
+  setStatus('Ждём второго участника. Откройте эту страницу на другом устройстве и введите код ' + S.room + '.');
+}
+
+function helloTick() {
+  if (S.ended || S.connected) return;
+  if (!S.remote && Date.now() - S.waitingSince > 10 * 60 * 1000) {
+    clearInterval(S.helloTimer);
+    setStatus('Никто не пришёл за 10 минут. Обновите страницу, чтобы ждать дальше.', true);
+    return;
+  }
+  send('hello').catch(serverTrouble);
+}
+
+function mediaError(e) {
+  const name = e && e.name;
+  setStatus(name === 'NotAllowedError' ? 'Нет доступа к камере или микрофону. Разрешите их для этого сайта в настройках браузера и обновите страницу.'
+    : name === 'NotFoundError' ? 'Камера или микрофон не найдены.'
+    : name === 'NotReadableError' ? 'Камера занята другим приложением. Закройте его и обновите страницу.'
+    : 'Не удалось включить камеру: ' + ((e && e.message) || e), true);
+}
+
+async function keepScreenOn() {
+  try { if (navigator.wakeLock) S.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* не важно */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.stream && !S.ended) keepScreenOn();
+});
+
+// ---------- сигналы ----------
+function isOfferer() { return S.me < S.remote; }   // предложение делает устройство с меньшим номером
+
+async function onSignal(m) {
+  const from = m.peer;
+  if (m.kind === 'bye') {
+    if (from === S.remote) remoteLeft();
+    return;
+  }
+  if (!S.remote) {
+    if (m.kind !== 'hello' && m.kind !== 'offer') return;
+    adopt(from);
+  } else if (from !== S.remote) {
+    if (m.kind === 'hello' && !S.connected) {
+      resetPeer();   // собеседник открыл страницу заново
+      adopt(from);
+    } else {
+      console.warn('в комнате третий участник, его сигналы не учитываются', from);
+      return;
+    }
+  }
+  if (m.kind === 'offer') await onOffer(m.payload);
+  else if (m.kind === 'answer') await onAnswer(m.payload);
+  else if (m.kind === 'ice') await onIce(m.payload);
+}
+
+function adopt(peer) {
+  S.remote = peer;
+  S.t0 = performance.now();
+  createPc();
+  setStatus('Соединяемся…');
+  send('hello').catch(serverTrouble);   // чтобы собеседник узнал о нас сразу, не ждя 3 секунды
+  if (isOfferer()) makeOffer().catch((e) => console.warn('offer', e));
+  clearTimeout(S.failTimer);
+  S.failTimer = setTimeout(checkFailed, 30000);
+}
+
+function createPc() {
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  S.pc = pc;
+  for (const t of S.stream.getTracks()) pc.addTrack(t, S.stream);
+  pc.onicecandidate = (e) => {
+    if (S.pc !== pc || !e.candidate) return;
+    const c = e.candidate;
+    S.iceOut.push({ candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex });
+    if (!S.iceTimer) S.iceTimer = setTimeout(flushIce, 300);
+  };
+  pc.ontrack = (e) => {
+    if (S.pc !== pc) return;
+    const v = $('remote');
+    const stream = e.streams && e.streams[0];
+    if (stream) { if (v.srcObject !== stream) v.srcObject = stream; }
+    else {
+      if (!(v.srcObject instanceof MediaStream)) v.srcObject = new MediaStream();
+      v.srcObject.addTrack(e.track);
+    }
+    playRemote();
+  };
+  pc.oniceconnectionstatechange = () => { if (S.pc === pc) onIceState(pc.iceConnectionState); };
+  pc.onconnectionstatechange = () => { if (S.pc === pc && pc.connectionState === 'failed') onIceState('failed'); };
+}
+
+function flushIce() {
+  S.iceTimer = null;
+  const list = S.iceOut.splice(0);
+  if (list.length && !S.ended) send('ice', { c: list }).catch(serverTrouble);
+}
+
+async function makeOffer() {
+  const pc = S.pc;
+  S.offerId = hexId();
+  await pc.setLocalDescription(await pc.createOffer());
+  await sendOffer();
+  clearInterval(S.offerTimer);
+  // ответа нет — повторяем предложение (сигнал мог потеряться или собеседник ещё не подключился)
+  S.offerTimer = setInterval(() => {
+    if (S.pc === pc && pc.signalingState === 'have-local-offer' && !S.ended) sendOffer().catch(serverTrouble);
+    else clearInterval(S.offerTimer);
+  }, 5000);
+}
+
+function sendOffer() {
+  const d = S.pc.localDescription;
+  return send('offer', { oid: S.offerId, type: d.type, sdp: d.sdp });
+}
+
+async function onOffer(p) {
+  const pc = S.pc;
+  if (isOfferer() || !p || !p.sdp) return;
+  if (p.oid === S.answeredOffer) {   // повтор того же предложения: наш ответ мог потеряться
+    if (pc.localDescription && pc.localDescription.type === 'answer') {
+      await send('answer', { oid: p.oid, type: 'answer', sdp: pc.localDescription.sdp });
+    }
+    return;
+  }
+  if (pc.signalingState !== 'stable') return;
+  await pc.setRemoteDescription({ type: 'offer', sdp: p.sdp });
+  await drainIce();
+  await pc.setLocalDescription(await pc.createAnswer());
+  S.answeredOffer = p.oid;
+  await send('answer', { oid: p.oid, type: 'answer', sdp: pc.localDescription.sdp });
+}
+
+async function onAnswer(p) {
+  const pc = S.pc;
+  if (!isOfferer() || !p || p.oid !== S.offerId || pc.signalingState !== 'have-local-offer') return;
+  await pc.setRemoteDescription({ type: 'answer', sdp: p.sdp });
+  clearInterval(S.offerTimer);
+  await drainIce();
+}
+
+async function onIce(p) {
+  for (const c of (p && p.c) || []) {
+    if (!S.pc.remoteDescription) { S.pendingIce.push(c); continue; }
+    try { await S.pc.addIceCandidate(c); } catch (e) { console.warn('ice', e); }
+  }
+}
+
+async function drainIce() {
+  for (const c of S.pendingIce.splice(0)) {
+    try { await S.pc.addIceCandidate(c); } catch (e) { console.warn('ice', e); }
+  }
+}
+
+function onIceState(st) {
+  if (st === 'connected' || st === 'completed') {
+    if (!S.connected) {
+      S.connected = true;
+      S.failed = false;
+      if (!S.tConnected) {
+        S.tConnected = performance.now();
+        S.msToConnect = Math.round(S.tConnected - S.t0);
+      }
+      capBitrate();
+      startStats();
+    }
+    $('roomLine').hidden = true;
+    setStatus('Идёт звонок');
+  } else if (st === 'disconnected') {
+    S.connected = false;
+    setStatus('Связь прервалась, восстанавливаем…', true);
+  } else if (st === 'failed') {
+    S.connected = false;
+    S.failed = true;
+    setStatus('Напрямую соединиться не удалось: в этой паре сетей нужен ретранслятор. Отправьте итог.', true);
+  }
+}
+
+function checkFailed() {
+  if (!S.connected && !S.tConnected && S.remote && !S.ended) {
+    S.failed = true;
+    setStatus('За 30 секунд соединиться не удалось. Скорее всего, в этих сетях нужен ретранслятор. Отправьте итог.', true);
+  }
+}
+
+function remoteLeft() {
+  resetPeer();
+  S.waitingSince = Date.now();
+  $('roomLine').hidden = false;
+  setStatus('Собеседник вышел. Ждём, пока он вернётся.');
+}
+
+function resetPeer() {
+  if (S.pc) { try { S.pc.close(); } catch (e) { /* уже закрыт */ } }
+  S.pc = null; S.remote = null; S.connected = false; S.failed = false;
+  S.offerId = null; S.answeredOffer = null; S.pendingIce = []; S.prev = null;
+  clearInterval(S.offerTimer); clearTimeout(S.failTimer); clearInterval(S.statsTimer);
+  $('remote').srcObject = null;
+  $('stats').textContent = '';
+}
+
+async function capBitrate() {   // исходящее видео — не больше 600 кбит/с (план МОА 2.3)
+  try {
+    const sender = S.pc.getSenders().find((x) => x.track && x.track.kind === 'video');
+    if (!sender) return;
+    const p = sender.getParameters();
+    if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+    p.encodings[0].maxBitrate = 600000;
+    await sender.setParameters(p);
+  } catch (e) {
+    console.warn('предел скорости', e);
+  }
+}
+
+function playRemote() {
+  const p = $('remote').play();
+  if (p && p.catch) p.catch(() => { $('sound').hidden = false; });
+}
+
+// ---------- статистика ----------
+function startStats() {
+  clearInterval(S.statsTimer);
+  S.statsTimer = setInterval(() => readStats().catch((e) => console.warn('статистика', e)), 2000);
+}
+
+async function readStats() {
+  const pc = S.pc;
+  if (!pc) return;
+  const st = await pc.getStats();
+  let pair = null;
+  st.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId) || pair; });
+  if (!pair) st.forEach((r) => { if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) pair = r; });
+  const loc = pair && st.get(pair.localCandidateId);
+  const rem = pair && st.get(pair.remoteCandidateId);
+  let inV = null, inA = null, outV = null;
+  st.forEach((r) => {
+    const kind = r.kind || r.mediaType;
+    if (r.type === 'inbound-rtp' && kind === 'video') inV = r;
+    if (r.type === 'inbound-rtp' && kind === 'audio') inA = r;
+    if (r.type === 'outbound-rtp' && kind === 'video') outV = r;
+  });
+  const s = {
+    local_type: (loc && loc.candidateType) || null,
+    remote_type: (rem && rem.candidateType) || null,
+    protocol: (loc && loc.protocol) || null,
+    network: (loc && loc.networkType) || null,
+    rtt_ms: pair && pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
+    w: (inV && inV.frameWidth) || null,
+    h: (inV && inV.frameHeight) || null,
+    fps: inV && inV.framesPerSecond != null ? Math.round(inV.framesPerSecond) : null,
+    lost_pct: inV && inV.packetsReceived
+      ? Math.round(1000 * (inV.packetsLost || 0) / ((inV.packetsLost || 0) + inV.packetsReceived)) / 10 : null,
+    jitter_ms: inA && inA.jitter != null ? Math.round(inA.jitter * 1000) : null,
+    kbps_in: null, kbps_out: null,
+  };
+  const now = performance.now();
+  if (S.prev && inV && outV) {
+    const dt = (now - S.prev.t) / 1000;
+    s.kbps_in = Math.round((inV.bytesReceived - S.prev.inB) * 8 / 1000 / dt);
+    s.kbps_out = Math.round((outV.bytesSent - S.prev.outB) * 8 / 1000 / dt);
+  }
+  if (inV && outV) S.prev = { t: now, inB: inV.bytesReceived, outB: outV.bytesSent };
+  if (s.rtt_ms != null) S.rtts.push(s.rtt_ms);
+  S.stats = s;
+  $('stats').textContent = statsLine(s);
+}
+
+function pathLabel(local, remote) {
+  if (!local || !remote) return 'путь неизвестен';
+  if (local === 'relay' || remote === 'relay') return 'через ретранслятор';
+  if (local === 'host' && remote === 'host') return 'напрямую, в одной сети';
+  return 'напрямую через интернет';
+}
+
+function statsLine(s) {
+  const parts = [pathLabel(s.local_type, s.remote_type)];
+  if (s.rtt_ms != null) parts.push('задержка ' + s.rtt_ms + ' мс');
+  if (s.w) parts.push(s.w + '×' + s.h + (s.fps != null ? ', ' + s.fps + ' к/с' : ''));
+  if (s.kbps_in != null) parts.push('приём ' + s.kbps_in + ' кбит/с');
+  if (s.lost_pct != null) parts.push('потери ' + String(s.lost_pct).replace('.', ',') + ' %');
+  return parts.join(' · ');
+}
+
+// ---------- кнопки ----------
+function toggleTrack(kind, button) {
+  const t = S.stream && (kind === 'audio' ? S.stream.getAudioTracks() : S.stream.getVideoTracks())[0];
+  if (!t) return;
+  t.enabled = !t.enabled;
+  button.classList.toggle('off', !t.enabled);
+  button.setAttribute('aria-pressed', String(!t.enabled));
+}
+$('mic').onclick = () => toggleTrack('audio', $('mic'));
+$('cam').onclick = () => toggleTrack('video', $('cam'));
+
+$('flip').onclick = async () => {
+  if (!S.stream) return;
+  const next = S.facing === 'user' ? 'environment' : 'user';
+  const old = S.stream.getVideoTracks()[0];
+  try {
+    if (old) old.stop();   // на iPhone вторую камеру не дают, пока работает первая
+    const fresh = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: next }, VIDEO) });
+    const track = fresh.getVideoTracks()[0];
+    if (old) S.stream.removeTrack(old);
+    S.stream.addTrack(track);
+    if (S.pc) {
+      const tr = S.pc.getTransceivers().find((t) => t.receiver && t.receiver.track && t.receiver.track.kind === 'video');
+      if (tr) await tr.sender.replaceTrack(track);
+    }
+    S.facing = next;
+    $('local').srcObject = S.stream;
+    $('local').classList.toggle('mirror', next === 'user');
+  } catch (e) {
+    setStatus('Не удалось переключить камеру: ' + e.message, true);
+  }
+};
+
+$('share').onclick = async () => {
+  const url = location.origin + location.pathname + '#' + S.room;
+  try {
+    if (navigator.share) await navigator.share({ title: 'МОА · проба звонка', text: 'Код комнаты ' + S.room, url });
+    else { await navigator.clipboard.writeText(url); $('share').textContent = 'Ссылка скопирована'; }
+  } catch (e) { /* отменили */ }
+};
+
+$('sound').onclick = () => {
+  $('sound').hidden = true;
+  $('remote').play().catch(() => {});
+};
+
+$('hangup').onclick = () => {
+  if (S.ended) return;
+  S.ended = true;
+  if (S.room) send('bye').catch(() => {});
+  clearInterval(S.helloTimer); clearTimeout(S.pollTimer);
+  resetPeer();
+  if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+  if (S.wake) S.wake.release().catch(() => {});
+  setStatus('Звонок завершён. Отправьте итог, если ещё не отправили. Новый звонок — обновите страницу.');
+};
+
+window.addEventListener('pagehide', () => {
+  if (!S.ended && S.room && S.stream) {
+    rpc('spike_signal_send', { p_room: S.room, p_peer: S.me, p_kind: 'bye', p_payload: {} }, true).catch(() => {});
+  }
+});
+
+$('report').onclick = () => { $('reportForm').hidden = !$('reportForm').hidden; $('reportMsg').textContent = ''; };
+$('reportCancel').onclick = () => { $('reportForm').hidden = true; };
+$('reportForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData($('reportForm'));
+  const n = S.rtts.length;
+  const report = Object.assign({
+    v: PAGE_VERSION,
+    connected: S.connected, ever_connected: !!S.tConnected, failed: S.failed, ms_to_connect: S.msToConnect,
+    rtt_avg_ms: n ? Math.round(S.rtts.reduce((a, b) => a + b, 0) / n) : null,
+    rtt_max_ms: n ? Math.max.apply(null, S.rtts) : null,
+    talk_s: S.tConnected ? Math.round((performance.now() - S.tConnected) / 1000) : 0,
+    offerer: S.remote ? isOfferer() : null, signals: S.signals,
+  }, S.stats, {
+    sound: f.get('sound'), video: f.get('video'), net: f.get('net'), country: f.get('country'),
+    note: String(f.get('note') || '').slice(0, 500),
+    ua: navigator.userAgent.slice(0, 300),
+    conn: navigator.connection ? { type: navigator.connection.type || null, eff: navigator.connection.effectiveType || null } : null,
+  });
+  $('reportMsg').textContent = 'Отправляем…';
+  try {
+    await rpc('spike_report', { p_room: S.room || '000000', p_peer: S.me, p_report: report });
+    $('reportMsg').textContent = 'Итог отправлен. Спасибо!';
+  } catch (err) {
+    $('reportMsg').textContent = 'Не удалось отправить: ' + err.message + '. Сделайте снимок экрана с цифрами.';
+  }
+};
+
+// ---------- начальный экран ----------
+const fromHash = location.hash.replace('#', '');
+if (/^\d{6}$/.test(fromHash)) $('room').value = fromHash;
+$('create').onclick = () => {
+  const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  $('room').value = code;
+  join(code);
+};
+$('join').onclick = () => {
+  const v = $('room').value.replace(/\D/g, '');
+  if (!/^\d{6}$/.test(v)) { $('startMsg').textContent = 'Введите код из 6 цифр.'; return; }
+  join(v);
+};
+</script>
+</body>
+</html>
